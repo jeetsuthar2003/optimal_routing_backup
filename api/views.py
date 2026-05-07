@@ -37,6 +37,7 @@ class RouteView(APIView):
         max_range = float(request.data.get("max_range", 500.0))
         mpg = float(request.data.get("mpg", 10.0))
         current_fuel = float(request.data.get("current_fuel", 10.0))
+        algorithm = request.data.get("algorithm", "greedy").strip()
 
         if not start or not finish:
             return Response(
@@ -44,11 +45,11 @@ class RouteView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        # Cache key based on normalised input and settings
-        cache_key = f"route:{start.lower()}:{finish.lower()}:{max_range}:{mpg}:{current_fuel}"
+        # Cache key based on normalised input, settings, and algorithm choice
+        cache_key = f"route:{start.lower()}:{finish.lower()}:{max_range}:{mpg}:{current_fuel}:{algorithm}"
         cached = cache.get(cache_key)
         if cached:
-            logger.info("Cache hit for route: %s → %s", start, finish)
+            logger.info("Cache hit for route: %s → %s [%s]", start, finish, algorithm)
             return Response(cached)
 
         try:
@@ -64,14 +65,19 @@ class RouteView(APIView):
             # Step 3: Corridor search (single DB query via PostGIS)
             stations = get_corridor_stations(geometry)
 
-            # Step 4: Greedy optimization
-            result = optimize(stations, geometry, total_miles, max_range, mpg, current_fuel)
+            # Step 4: Run selected optimization algorithm
+            result = optimize(
+                stations, geometry, total_miles,
+                max_range, mpg, current_fuel,
+                algorithm=algorithm,
+            )
 
             payload = {
                 "route_geometry": geometry,
                 "fuel_stops": result["fuel_stops"],
                 "total_miles": result["total_miles"],
                 "total_cost": result["total_cost"],
+                "algorithm": result["algorithm"],
                 "start": start,
                 "finish": finish,
             }
