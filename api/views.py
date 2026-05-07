@@ -23,6 +23,44 @@ def map_view(request):
     return render(request, "api/map.html")
 
 
+class RouteGeometryView(APIView):
+    """
+    POST /api/route/geometry/
+    Quickly returns just the OSRM route line.
+    """
+    def post(self, request):
+        start = request.data.get("start", "").strip()
+        finish = request.data.get("finish", "").strip()
+        if not start or not finish:
+            return Response({"error": "Start and finish required"}, status=400)
+            
+        cache_key = f"geom:{start.lower()}:{finish.lower()}"
+        cached = cache.get(cache_key)
+        if cached:
+            return Response(cached)
+            
+        try:
+            start_lat, start_lon = geocode(start)
+            end_lat, end_lon = geocode(finish)
+            route_data = get_route(start_lat, start_lon, end_lat, end_lon)
+            
+            payload = {
+                "route_geometry": route_data["geometry"],
+                "total_miles": route_data["distance_m"] / 1609.34,
+                "start": start,
+                "finish": finish,
+                "start_coords": [start_lat, start_lon],
+                "end_coords": [end_lat, end_lon]
+            }
+            cache.set(cache_key, payload, CACHE_TIMEOUT)
+            return Response(payload)
+        except ValueError as e:
+            return Response({"error": str(e)}, status=400)
+        except Exception as e:
+            logger.exception("Error fetching geometry")
+            return Response({"error": str(e)}, status=500)
+
+
 class RouteView(APIView):
     """
     POST /api/route/
@@ -40,10 +78,7 @@ class RouteView(APIView):
         algorithm = request.data.get("algorithm", "greedy").strip()
 
         if not start or not finish:
-            return Response(
-                {"error": "Both 'start' and 'finish' fields are required."},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+            return Response({"error": "Both 'start' and 'finish' fields are required."}, status=400)
 
         # Cache key based on normalised input, settings, and algorithm choice
         cache_key = f"route:{start.lower()}:{finish.lower()}:{max_range}:{mpg}:{current_fuel}:{algorithm}"
@@ -53,14 +88,21 @@ class RouteView(APIView):
             return Response(cached)
 
         try:
-            # Step 1: Geocode
-            start_lat, start_lon = geocode(start)
-            end_lat, end_lon = geocode(finish)
+            # We can optimise RouteView by fetching geom cache if available
+            geom_key = f"geom:{start.lower()}:{finish.lower()}"
+            geom_cached = cache.get(geom_key)
+            if geom_cached:
+                geometry = geom_cached["route_geometry"]
+                total_miles = geom_cached["total_miles"]
+            else:
+                # Step 1: Geocode
+                start_lat, start_lon = geocode(start)
+                end_lat, end_lon = geocode(finish)
 
-            # Step 2: Get route from OSRM (single API call)
-            route_data = get_route(start_lat, start_lon, end_lat, end_lon)
-            geometry = route_data["geometry"]
-            total_miles = route_data["distance_m"] / 1609.34
+                # Step 2: Get route from OSRM (single API call)
+                route_data = get_route(start_lat, start_lon, end_lat, end_lon)
+                geometry = route_data["geometry"]
+                total_miles = route_data["distance_m"] / 1609.34
 
             # Step 3: Corridor search (single DB query via PostGIS)
             stations = get_corridor_stations(geometry)

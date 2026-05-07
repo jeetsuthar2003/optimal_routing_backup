@@ -41,10 +41,10 @@
       background: rgba(255,255,255,.03);
       transition: border-color .18s, background .18s;
     }
-    .algo-card:hover .algo-card-body { background: rgba(255,255,255,.07); }
+    .algo-card:hover .algo-card-body { background: rgba(255,149,88,.05); }
     .algo-card input:checked + .algo-card-body {
-      border-color: var(--accent, #58a6ff);
-      background: rgba(88,166,255,.08);
+      border-color: #ff9558;
+      background: rgba(255,149,88,.08);
     }
     .algo-icon { font-size: 18px; flex-shrink: 0; }
     .algo-info {
@@ -58,7 +58,7 @@
       font-size: 10px;
       font-weight: 600;
       letter-spacing: .05em;
-      color: var(--accent, #58a6ff);
+      color: #b1bac4;
       text-transform: uppercase;
     }
     /* Tooltip help icon */
@@ -72,33 +72,39 @@
       font-size: 10px;
       font-weight: 700;
       cursor: default;
-      color: var(--muted, #8b949e);
+      color: #ffffff; /* User requested white colour */
       border: 1px solid rgba(255,255,255,.2);
       flex-shrink: 0;
       user-select: none;
+      pointer-events: auto;
+      z-index: 10;
     }
     .algo-help::after {
       content: attr(data-tip);
       position: absolute;
-      right: calc(100% + 8px);
+      right: calc(100% + 12px);
       top: 50%; transform: translateY(-50%);
-      width: 210px;
+      width: 220px;
       background: #1c2128;
       color: #cdd9e5;
       font-size: 11px;
       font-weight: 400;
       line-height: 1.5;
-      padding: 8px 10px;
+      padding: 10px 12px;
       border-radius: 6px;
       border: 1px solid rgba(255,255,255,.12);
       box-shadow: 0 4px 20px rgba(0,0,0,.5);
       white-space: normal;
       pointer-events: none;
+      visibility: hidden;
       opacity: 0;
-      transition: opacity .15s;
-      z-index: 999;
+      transition: opacity .2s, visibility .2s;
+      z-index: 9999;
     }
-    .algo-help:hover::after { opacity: 1; }
+    .algo-help:hover::after { 
+      opacity: 1; 
+      visibility: visible;
+    }
   </style>
 </head>
 <body>
@@ -301,7 +307,6 @@
       markerGroup.clearLayers();
     }
 
-    // ── Main function ──────────────────────────────────────────────────────
     async function planRoute() {
       const start  = document.getElementById('start').value.trim();
       const finish = document.getElementById('finish').value.trim();
@@ -315,27 +320,88 @@
       const algoEl = document.querySelector('input[name="algorithm"]:checked');
       const algorithm = algoEl ? algoEl.value : 'greedy';
 
-      setStatus('Planning route…', 'loading');
+      setStatus('Plotting route geometry…', 'loading');
       routeLoader.start();
       clearMap();
 
       try {
-        const resp = await fetch('/api/route/', {
+        // Phase 1: Fast geometry fetch
+        const geomResp = await fetch('/api/route/geometry/', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCookie('csrftoken') },
+          body: JSON.stringify({ start, finish })
+        });
+        
+        if (!geomResp.ok) {
+          const err = await geomResp.json();
+          throw new Error(err.error || 'Failed to fetch route geometry');
+        }
+        
+        const geomData = await geomResp.json();
+        
+        // Draw route incrementally for animation
+        const coords = geomData.route_geometry.coordinates.map(([lon, lat]) => [lat, lon]);
+        
+        routeLayer = L.polyline([], {
+          color: '#58a6ff', weight: 4, opacity: 0.85
+        }).addTo(map);
+
+        // Pre-fit bounds based on final coordinates
+        const fullBounds = L.polyline(coords).getBounds();
+        map.fitBounds(fullBounds, { padding: [40, 40] });
+
+        const totalPoints = coords.length;
+        if (totalPoints > 0) {
+            let i = 0;
+            const drawInterval = 30; // ms
+            const pointsPerTick = Math.max(1, Math.ceil(totalPoints / (1500 / drawInterval))); 
+
+            const animTimer = setInterval(() => {
+                i += pointsPerTick;
+                if (i >= totalPoints) {
+                    i = totalPoints;
+                    clearInterval(animTimer);
+                }
+                routeLayer.setLatLngs(coords.slice(0, i));
+            }, drawInterval);
+        }
+
+        // Start marker
+        L.marker(coords[0], { icon: startIcon() })
+          .bindPopup(`<div class="popup-name">🚀 ${start}</div><div>Start</div>`)
+          .addTo(markerGroup);
+
+        // End marker
+        const last = coords[coords.length - 1];
+        L.marker(last, { icon: endIcon() })
+          .bindPopup(`<div class="popup-name">🏁 ${finish}</div><div>Destination</div>`)
+          .addTo(markerGroup);
+
+        setStatus('Optimizing fuel stops…', 'loading');
+        
+        // Phase 2: Heavy optimization algorithm
+        const optResp = await fetch('/api/route/', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCookie('csrftoken') },
           body: JSON.stringify({ start, finish, max_range: maxRange, mpg: mpg, current_fuel: currentFuel, algorithm }),
         });
-        const data = await resp.json();
-
+        
+        const data = await optResp.json();
         routeLoader.stop();
 
-        if (!resp.ok) {
-          setStatus(data.error || 'Request failed.', 'error');
+        if (!optResp.ok) {
+          setStatus(data.error || 'Optimization failed.', 'error');
           return;
         }
 
-        renderRoute(data);
+        // Draw fuel stops sequentially
+        if (data.fuel_stops && data.fuel_stops.length > 0) {
+            drawMarkersSequentially(data.fuel_stops);
+        }
+        
+        renderResults(data);
         setStatus(`✓ Found ${data.fuel_stops.length} fuel stop${data.fuel_stops.length !== 1 ? 's' : ''}`, 'success');
+        
       } catch (e) {
         routeLoader.stop();
         setStatus('Network error: ' + e.message, 'error');
@@ -343,46 +409,32 @@
         btn.disabled = false;
       }
     }
+    
+    function drawMarkersSequentially(stops) {
+        let i = 0;
+        function dropNext() {
+            if (i >= stops.length) return;
+            const stop = stops[i];
+            const marker = L.marker([stop.latitude, stop.longitude], { icon: makeIcon() });
+            marker.bindPopup(`
+              <div class="popup-name">⛽ ${stop.name}</div>
+              <div>${stop.address || ''}, ${stop.city}, ${stop.state}</div>
+              <div class="popup-price">$${stop.price.toFixed(3)}/gal</div>
+              <div style="color:#8b949e;margin-top:4px;">
+                ${stop.gallons.toFixed(1)} gal · $${stop.cost.toFixed(2)} · Mile ${stop.miles_from_start}
+              </div>
+            `);
+            marker.addTo(markerGroup);
+            i++;
+            setTimeout(dropNext, 150); // delay between drops (150ms)
+        }
+        setTimeout(dropNext, 500); // start after route line draws a bit
+    }
 
     function renderRoute(data) {
-      const { route_geometry, fuel_stops, total_miles, total_cost, start, finish } = data;
-
-      // Draw route
-      const coords = route_geometry.coordinates.map(([lon, lat]) => [lat, lon]);
-      routeLayer = L.polyline(coords, {
-        color: '#58a6ff', weight: 4, opacity: 0.85,
-        dashArray: null,
-      }).addTo(map);
-
-      // Start marker
-      const [sLat, sLon] = [coords[0][0], coords[0][1]];
-      L.marker([sLat, sLon], { icon: startIcon() })
-        .bindPopup(`<div class="popup-name">🚀 ${start}</div><div>Start</div>`)
-        .addTo(markerGroup);
-
-      // End marker
-      const last = coords[coords.length - 1];
-      L.marker([last[0], last[1]], { icon: endIcon() })
-        .bindPopup(`<div class="popup-name">🏁 ${finish}</div><div>Destination</div>`)
-        .addTo(markerGroup);
-
-      // Fuel stop markers
-      fuel_stops.forEach((stop, i) => {
-        const marker = L.marker([stop.latitude, stop.longitude], { icon: makeIcon() });
-        marker.bindPopup(`
-          <div class="popup-name">⛽ ${stop.name}</div>
-          <div>${stop.address || ''}, ${stop.city}, ${stop.state}</div>
-          <div class="popup-price">$${stop.price.toFixed(3)}/gal</div>
-          <div style="color:#8b949e;margin-top:4px;">
-            ${stop.gallons.toFixed(1)} gal · $${stop.cost.toFixed(2)} · Mile ${stop.miles_from_start}
-          </div>
-        `);
-        marker.addTo(markerGroup);
-      });
-
-      map.fitBounds(routeLayer.getBounds(), { padding: [40, 40] });
-
-      // Render sidebar results
+      // The geometry and start/end markers were drawn in phase 1.
+      // This is now redundant but kept to not break anything if called directly.
+      // We removed the marker drawing from here because it's handled sequentially.
       renderResults(data);
     }
 

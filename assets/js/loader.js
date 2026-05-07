@@ -2,12 +2,17 @@ class RouteLoader {
     constructor(containerId) {
         this.container = document.getElementById(containerId);
         this.messages = [
-            "Plotting the perfect path across the map...",
-            "Negotiating prices with local gas stations...",
-            "Crunching numbers for maximum savings...",
-            "Ensuring your truck doesn't run dry...",
-            "Polishing your route for a smooth ride...",
-            "Almost there, just finalizing the details..."
+            "Calculating the fastest route...",
+            "Searching for fuel stations along the way...",
+            "Analyzing localized fuel prices...",
+            "Running optimization algorithm...",
+            "Finding the cheapest combination of stops...",
+            "Polishing your route for maximum savings..."
+        ];
+        this.fallbackMessages = [
+            "Still crunching the numbers...",
+            "Optimizing heavy corridor sectors...",
+            "Almost there, verifying path..."
         ];
         this.interval = null;
         this.currentIndex = 0;
@@ -22,22 +27,26 @@ class RouteLoader {
         this.interval = setInterval(() => {
             if (this.currentIndex < this.messages.length - 1) {
                 this.currentIndex++;
-                this.addStep();
+                this.addStep(this.messages[this.currentIndex]);
             } else {
-                this.stop();
+                // Keep it alive if it's still running
+                const text = this.fallbackMessages[Math.floor(Math.random() * this.fallbackMessages.length)];
+                this.addStep(text);
             }
-        }, 1200);
+        }, 1500);
     }
 
-    addStep() {
+    addStep(msgText) {
         const flowContainer = this.container.querySelector('.loading-flow');
         if (!flowContainer) return;
+        
+        const textToUse = msgText || this.messages[this.currentIndex];
 
         const step = document.createElement('div');
         step.className = 'loading-step';
         step.innerHTML = `
             <div class="step-dot"></div>
-            <div class="step-text">${this.messages[this.currentIndex]}</div>
+            <div class="step-text">${textToUse}</div>
         `;
         flowContainer.appendChild(step);
         
