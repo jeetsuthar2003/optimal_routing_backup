@@ -4,6 +4,8 @@ __pycache__
 
 # all unnecessary files
 .env
+.env.dev
+.env.prod
 assignment.md
 
 *.csv

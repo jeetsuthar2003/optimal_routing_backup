@@ -4,15 +4,16 @@ class RouteLoader {
         this.messages = [
             "Calculating the fastest route...",
             "Searching for fuel stations along the way...",
-            "Analyzing localized fuel prices...",
             "Running optimization algorithm...",
-            "Finding the cheapest combination of stops...",
             "Polishing your route for maximum savings..."
         ];
         this.fallbackMessages = [
             "Still crunching the numbers...",
             "Optimizing heavy corridor sectors...",
-            "Almost there, verifying path..."
+            "Wait...Our AI (Another Indian) is on it...", 
+            "Connecting to NASA for better satellite imagery...", 
+            "It must be very long route...",
+            "Asking EX for cheaper rates..."
         ];
         this.interval = null;
         this.currentIndex = 0;
@@ -33,7 +34,7 @@ class RouteLoader {
                 const text = this.fallbackMessages[Math.floor(Math.random() * this.fallbackMessages.length)];
                 this.addStep(text);
             }
-        }, 1500);
+        }, 1700);
     }
 
     addStep(msgText) {

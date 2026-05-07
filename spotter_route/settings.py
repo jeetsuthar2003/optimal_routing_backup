@@ -2,16 +2,26 @@ import os
 from pathlib import Path
 from dotenv import load_dotenv
 
-# Load .env from project root (one level up from this file)
-load_dotenv(Path(__file__).resolve().parent.parent / ".env")
-
 BASE_DIR = Path(__file__).resolve().parent.parent
+
+# Load environment variables, prioritizing .env, then .env.dev
+env_path = BASE_DIR / ".env"
+if not env_path.exists():
+    env_path = BASE_DIR / ".env.dev"
+if env_path.exists():
+    load_dotenv(env_path)
 
 SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "django-insecure-spotter-fuel-route-dev-key-2024")
 
-DEBUG = True
+DEBUG = os.environ.get("DEBUG", "True").lower() == "true"
 
-ALLOWED_HOSTS = ["*"]
+ALLOWED_HOSTS = os.environ.get("ALLOWED_HOSTS", "*").split(",")
+# Railway support
+if os.environ.get("RAILWAY_PUBLIC_DOMAIN"):
+    ALLOWED_HOSTS.append(os.environ.get("RAILWAY_PUBLIC_DOMAIN"))
+    CSRF_TRUSTED_ORIGINS = [f"https://{os.environ.get('RAILWAY_PUBLIC_DOMAIN')}"]
+
+SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 
 INSTALLED_APPS = [
     "django.contrib.admin",
@@ -28,6 +38,7 @@ INSTALLED_APPS = [
 MIDDLEWARE = [
     "corsheaders.middleware.CorsMiddleware",
     "django.middleware.security.SecurityMiddleware",
+    "whitenoise.middleware.WhiteNoiseMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
@@ -109,6 +120,7 @@ STATIC_URL = "static/"
 STATICFILES_DIRS = [
     BASE_DIR / "assets",
 ]
+STATIC_ROOT = BASE_DIR / "staticfiles"
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
