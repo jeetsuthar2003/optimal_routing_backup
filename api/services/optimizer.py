@@ -24,9 +24,6 @@ from typing import List, Dict, Any
 
 logger = logging.getLogger(__name__)
 
-MAX_RANGE_MILES = 500.0
-MPG = 10.0
-TANK_GALLONS = MAX_RANGE_MILES / MPG  # 50 gallons
 
 
 # ── Geometry helpers ──────────────────────────────────────────────────────────
@@ -254,7 +251,7 @@ def _dp(
         if dp[i] == INF:
             continue
 
-        depart = start_fuel if i == 0 else tank
+        depart = start_fuel if i == 0 else max(tank, arrive_fuel[i])
         rng    = depart * mpg
 
         for j in range(i + 1, N + 2):
@@ -268,7 +265,8 @@ def _dp(
             if i == 0:
                 cost_i = 0.0         # no purchase at start
             else:
-                cost_i = prices[i] * (tank - arrive_fuel[i])
+                gallons_to_buy = max(0, tank - arrive_fuel[i])
+                cost_i = prices[i] * gallons_to_buy
 
             candidate = dp[i] + cost_i
             if candidate < dp[j]:
