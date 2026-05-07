@@ -34,6 +34,9 @@ class RouteView(APIView):
     def post(self, request):
         start = request.data.get("start", "").strip()
         finish = request.data.get("finish", "").strip()
+        max_range = float(request.data.get("max_range", 500.0))
+        mpg = float(request.data.get("mpg", 10.0))
+        current_fuel = float(request.data.get("current_fuel", 10.0))
 
         if not start or not finish:
             return Response(
@@ -41,8 +44,8 @@ class RouteView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        # Cache key based on normalised input
-        cache_key = f"route:{start.lower()}:{finish.lower()}"
+        # Cache key based on normalised input and settings
+        cache_key = f"route:{start.lower()}:{finish.lower()}:{max_range}:{mpg}:{current_fuel}"
         cached = cache.get(cache_key)
         if cached:
             logger.info("Cache hit for route: %s → %s", start, finish)
@@ -62,7 +65,7 @@ class RouteView(APIView):
             stations = get_corridor_stations(geometry)
 
             # Step 4: Greedy optimization
-            result = optimize(stations, geometry, total_miles)
+            result = optimize(stations, geometry, total_miles, max_range, mpg, current_fuel)
 
             payload = {
                 "route_geometry": geometry,

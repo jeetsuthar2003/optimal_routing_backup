@@ -77,7 +77,7 @@ def get_corridor_stations(route_geojson: dict) -> list:
             SELECT
                 opis_id, name, address, city, state,
                 price, latitude, longitude
-            FROM mock_spotter_table
+            FROM spotter_fuel_data
             WHERE ST_DWithin(
                 ST_SetSRID(ST_MakePoint(longitude, latitude), 4326)::geography,
                 ST_GeomFromGeoJSON(%s)::geography,

@@ -89,6 +89,9 @@ def optimize(
     stations: List[Dict[str, Any]],
     route_geojson: dict,
     total_distance_miles: float,
+    max_range_miles: float = 500.0,
+    mpg: float = 10.0,
+    current_fuel: float = 0.0,
 ) -> Dict[str, Any]:
     """
     Run the greedy optimizer and return selected fuel stops with costs.
@@ -97,6 +100,9 @@ def optimize(
         stations: List of station dicts (from corridor service), pre-sorted by price asc
         route_geojson: GeoJSON LineString from OSRM
         total_distance_miles: total route length in miles
+        max_range_miles: Vehicle max range
+        mpg: Miles per gallon
+        current_fuel: Fuel currently in tank (gallons)
 
     Returns:
         {
@@ -105,6 +111,7 @@ def optimize(
             "total_miles": float,
         }
     """
+    tank_gallons = max_range_miles / mpg
     coords = route_geojson["coordinates"]  # [[lon, lat], ...]
     cum_dists = _cumulative_distances(coords)
 
@@ -129,21 +136,22 @@ def optimize(
     total_cost = 0.0
 
     while True:
-        remaining_range = MAX_RANGE_MILES  # We always fill up completely
+        # Range is either how much fuel we had starting out (first iteration) or full tank otherwise
+        remaining_range = (current_fuel * mpg) if (current_mile == 0.0) else max_range_miles
 
         # Can we reach the destination directly?
-        if current_mile + MAX_RANGE_MILES >= total_distance_miles:
+        if current_mile + remaining_range >= total_distance_miles:
             break
 
         # Find all stations reachable from current position
         reachable = [
             s for s in stations_by_pos
-            if current_mile < s["_route_mile"] <= current_mile + MAX_RANGE_MILES
+            if current_mile < s["_route_mile"] <= current_mile + remaining_range
         ]
 
         if not reachable:
             raise ValueError(
-                f"No fuel station found within the next {MAX_RANGE_MILES} miles "
+                f"No fuel station found within the next {remaining_range} miles "
                 f"from mile {current_mile:.0f}. Vehicle cannot complete the journey."
             )
 
@@ -151,8 +159,14 @@ def optimize(
         best = min(reachable, key=lambda s: s["price"])
 
         miles_driven_to_station = best["_route_mile"] - current_mile
-        gallons_used = miles_driven_to_station / MPG
-        gallons_to_fill = TANK_GALLONS - (TANK_GALLONS - gallons_used)  # top up to full
+        
+        gallons_used = miles_driven_to_station / mpg
+        if current_mile == 0.0:
+            gallons_in_tank_at_station = current_fuel - gallons_used
+        else:
+            gallons_in_tank_at_station = tank_gallons - gallons_used
+
+        gallons_to_fill = tank_gallons - gallons_in_tank_at_station  # top up to full
         cost = gallons_to_fill * best["price"]
         total_cost += cost
 
@@ -180,18 +194,21 @@ def optimize(
 
     # Final leg: fuel needed to reach destination
     final_miles = total_distance_miles - current_mile
-    final_gallons = final_miles / MPG
-    # Fuel was bought at last stop (or start) — already paid for in loop
-    # Add cost for fuel to finish the trip if we stopped anywhere
+    final_gallons_needed = final_miles / mpg
+    
+    # Check if we have enough fuel in tank already (e.g. initial fuel was large)
+    # If not, we pay for what we need up to final cost, using last known price
     if fuel_stops:
         last_price = fuel_stops[-1]["price"]
-        final_cost = final_gallons * last_price
+        final_cost = final_gallons_needed * last_price
     else:
-        # No stops needed — check if any station was along the way for refuel calculation
-        # Just estimate with cheapest available station price
-        last_price = min(s["price"] for s in stations) if stations else 3.50
-        final_cost = (total_distance_miles / MPG) * last_price
-        total_cost = final_cost
+        # No stops needed — was initial fuel enough?
+        if (current_fuel * mpg) >= total_distance_miles:
+            final_cost = 0.0  # Already had enough fuel
+        else:
+            # We magically jumped to the end without stops? Should have raised ValueError if unreachable.
+            last_price = min(s["price"] for s in stations) if stations else 3.50
+            final_cost = final_gallons_needed * last_price
 
     total_cost += final_cost if fuel_stops else 0.0
 

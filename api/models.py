@@ -3,13 +3,13 @@ from django.db import models
 
 class FuelStation(models.Model):
     """
-    Fuel station data loaded from mock_fuel_price.csv.
-    Table name: mock_spotter_table
+    Fuel station data loaded from _price.csv.
+    Table name: spotter_fuel_data
     The 'location' PostGIS column is managed via a raw SQL migration.
     """
 
     class Meta:
-        db_table = "mock_spotter_table"
+        db_table = "spotter_fuel_data"
 
     opis_id = models.IntegerField(unique=True)
     name = models.CharField(max_length=255)
