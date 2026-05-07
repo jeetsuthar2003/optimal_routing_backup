@@ -1,0 +1,13 @@
+# venv
+spotter_venv
+__pycache__
+
+# all unnecessary files
+.env
+assignment.md
+
+*.csv
+
+# just for testing
+geocoding_load.py
+test.py

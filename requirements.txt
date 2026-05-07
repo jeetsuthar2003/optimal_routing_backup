@@ -1,0 +1,6 @@
+Django>=6.0
+psycopg2-binary>=2.9
+djangorestframework>=3.17
+django-cors-headers>=4.9
+python-dotenv>=1.2
+requests>=2.33
